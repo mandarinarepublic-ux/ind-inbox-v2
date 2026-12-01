@@ -20,6 +20,10 @@
     {
       "path": "/api/cron/flujos",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/catalogo",
+      "schedule": "5 12 * * *"
     }
   ]
 }

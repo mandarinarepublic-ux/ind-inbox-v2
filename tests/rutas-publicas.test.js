@@ -82,7 +82,7 @@ for (const ruta of PROTEGIDAS) {
   })
 }
 
-test('las públicas son EXACTAMENTE nueve', () => {
+test('las públicas son EXACTAMENTE once', () => {
   // Cada entrada de más es una puerta al internet entero. Que agregar una rompa
   // una prueba es justamente lo que se busca.
   //
@@ -103,9 +103,15 @@ test('las públicas son EXACTAMENTE nueve', () => {
   // La novena, el 10-nov-2026: `/api/pago-payphone`, el aviso de pago aprobado de
   // Payphone. Sin PAYPHONE_NOTIFY_SECRET rechaza todo, y aun con la llave no le
   // cree al aviso: re-consulta la transacción a Payphone antes de marcar nada.
+  //
+  // La décima y la onceava, el 30-nov-2026 (port de MANDI): `/api/cron/catalogo`
+  // (revisión diaria del catálogo, CRON_SECRET como los otros crons) y
+  // `/api/feed-catalogo`, la lista que lee Meta sin sesión. Esa no tiene llave a
+  // propósito: solo devuelve lo que indlovers.com ya publica en /products.json.
   assert.deepStrictEqual(RUTAS_PUBLICAS, [
     '/api/webhook', '/api/cron/seguimientos', '/api/cron/pendientes',
-    '/api/cron/entregas', '/api/cron/pagos', '/api/cron/flujos', '/api/pago-dlocal',
+    '/api/cron/entregas', '/api/cron/pagos', '/api/cron/flujos',
+    '/api/cron/catalogo', '/api/feed-catalogo', '/api/pago-dlocal',
     '/api/pago-payphone', '/api/codigo-acceso',
   ])
 })
