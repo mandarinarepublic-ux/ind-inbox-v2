@@ -187,7 +187,24 @@ function CanalBadge({ label, distinto }) {
     </span>
   )
 }
-function ContactRowBase({ conv, isActive, onClick, search = '', estado, modoIA, chips = [], msgSnippet = null, canalLabel = null, canalDistinto = false }) {
+// 🎯 Cajita de probabilidad de compra (lib/puntaje.js). Gris 0–9, amarillo 10–49,
+// verde 50–99, ⭐ 100 % dorado = ya compró. El "por qué" va en el tooltip.
+function CajitaPuntaje({ puntaje }) {
+  if (!puntaje) return null
+  const { color, texto, titulo, estrella } = puntaje
+  return (
+    <span title={titulo} aria-label={titulo} style={{
+      fontSize: 11, fontWeight: 800, whiteSpace: 'nowrap', flexShrink: 0,
+      fontVariantNumeric: 'tabular-nums',
+      color: estrella ? '#1a1300' : color,
+      background: estrella ? color : `${color}1f`,
+      border: `1px solid ${color}${estrella ? '' : '66'}`,
+      borderRadius: 6, padding: '1px 6px', lineHeight: '16px',
+    }}>{texto}</span>
+  )
+}
+
+function ContactRowBase({ conv, isActive, onClick, search = '', estado, modoIA, chips = [], msgSnippet = null, canalLabel = null, canalDistinto = false, puntaje = null }) {
   const [hovered, setHovered] = useState(false)
   const searching = String(search || '').trim().length > 0
   const info = ESTADO_INFO[estado] || null
@@ -234,7 +251,10 @@ function ContactRowBase({ conv, isActive, onClick, search = '', estado, modoIA, 
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
           <span style={{ fontWeight: 700, fontSize: 14, color: C.cream, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{highlight(conv.nombre, search)}</span>
-          <span style={{ fontSize: 12, color: C.creamMuted, whiteSpace: 'nowrap', flexShrink: 0 }}>{fmtTime(conv.last?.timestamp)}</span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            <CajitaPuntaje puntaje={puntaje} />
+            <span style={{ fontSize: 12, color: C.creamMuted, whiteSpace: 'nowrap' }}>{fmtTime(conv.last?.timestamp)}</span>
+          </span>
         </div>
         <FilaChips chips={chips} delante={<IABadge modoIA={modoIA} />} />
         {msgSnippet != null ? (
@@ -1250,7 +1270,7 @@ function igualesParaMemo(a, b) {
     if (fx || fy) { if (fx !== fy) return false; continue }
     if (x === y) continue
     if (k === 'conv' && mismoContenido(x, y)) continue          // App arma {...conv, nombre} en cada render
-    if ((k === 'chips' || k === 'canalLabel') && JSON.stringify(x) === JSON.stringify(y)) continue
+    if ((k === 'chips' || k === 'canalLabel' || k === 'puntaje') && JSON.stringify(x) === JSON.stringify(y)) continue   // objetos nuevos en cada render
     return false
   }
   return true

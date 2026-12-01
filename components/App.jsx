@@ -5,7 +5,7 @@ import { prefillPedido as prefillDeFormulario } from '@/lib/formularios'
 import { sendReaction, fetchInboxSync, fetchHilo, buscarEnMensajes, sendReply, sendImageUrl as sendImageUrlApi, updateContact, updateEtapa, updateDeuda, updateSinAutomaticos, updateTipoContacto, fetchPedidosChat, isDemo, sendInteractiveButtons, sendFormulario, toggleIAMode, sendVideo, sendDocumento, sendAudio, enviarAudioUrl, enviarDocumentoUrl, sendImageFile, precacheMedia, setCanalActivo, getCanalActivo, reenviarPieza, hayVersionNueva, fetchEtiquetas, crearEtiquetaApi, editarEtiquetaApi, ponerEtiquetaApi, quitarEtiquetaApi, sendCarrusel, getAutomatizaciones } from '@/lib/api-client'
 import { CANALES, CANAL_POR_DEFECTO, canalDePhoneId, phoneIdDeCanal } from '@/lib/canales'
 import { ETAPAS, chipsDeChat, alertaVentanaCierra, necesitaConfirmarAtendido } from '@/lib/gestion'
-import { FILTRO_INICIAL, prepararVista, alternar, pasaFiltro, conteos, compararEspera, compararEsperaNuevos } from '@/lib/filtro-chats'
+import { FILTRO_INICIAL, prepararVista, alternar, pasaFiltro, conteos, compararEspera, compararEsperaNuevos, compararConPuntaje } from '@/lib/filtro-chats'
 import { sumarOverride, aplicarOverrides } from '@/lib/overrides'
 import FiltrosLista from '@/components/FiltrosLista'
 import { motivoIASinResponder } from '@/lib/ia-motivo'
@@ -14,6 +14,8 @@ import { expandirEtiquetas } from '@/lib/etiquetas-mapa'
 import CarruselModal from '@/components/CarruselModal'
 import { guardadoCarrusel } from '@/lib/carrusel'
 import { etiquetaPedido, etapaVigente, tail9 } from '@/lib/etiqueta-crm'
+import { puntajeChat, valorOrden } from '@/lib/puntaje'
+import { queBuscar as queBuscarPedido } from '@/lib/buscar-pedido'
 import { avisoDeFormato } from '@/lib/audio-nota-voz'
 import { adjuntosDeRespuesta } from '@/lib/adjuntos-respuesta'
 import { citaUnaVez } from '@/lib/cita'
@@ -292,7 +294,9 @@ export default function App() {
   const [novedadEnPausa, setNovedadEnPausa] = useState(false)
   const [lastSync,     setLastSync]     = useState(null)
   const [search,       setSearch]       = useState('')
-  const [searchMode,   setSearchMode]   = useState('contacto') // 'contacto' | 'mensaje'
+  const [searchMode,   setSearchMode]   = useState('contacto') // 'contacto' | 'mensaje' | 'pedido'
+  // Búsqueda por ID de pedido (lib/buscar-pedido.js): { [t9]: { pedido_id, estado_pedido, cliente } }
+  const [pedidoHits,   setPedidoHits]   = useState(null)
   const [toast,        setToast]        = useState(null)
   // Reacciones que acabamos de mandar y todavía no vuelven del sync: wamid → emoji.
   const [reaccionLocal, setReaccionLocal] = useState({})
@@ -366,16 +370,26 @@ export default function App() {
       hojaTimerRef.current = setTimeout(() => setHojaEnviando(h => (h?.id === v.id && h?.estado === v.estado ? null : h)), v.estado === 'duda' ? 20000 : 12000)
     }
   }
-  // Botón ⇅ de 🔴: false = la regla de siempre (compararEspera), true = el que
-  // escribió último arriba. Se recuerda en ESTE navegador.
-  const [pendNuevosArriba, setPendNuevosArriba] = useState(false)
+  // Botón ⇅ de 🔴, tres posiciones que se recorren con cada clic:
+  //   'antiguos' = la regla de siempre (compararEspera)
+  //   'nuevos'   = el que escribió último arriba
+  //   'puntaje'  = 🎯 probabilidad de compra (lib/puntaje.js): ⭐ y verdes arriba
+  // Se recuerda en ESTE navegador. La clave vieja (`ind_pend_nuevos_arriba`) se
+  // sigue leyendo para no cambiarle el orden a nadie al desplegar.
+  const [ordenPend, setOrdenPend] = useState('antiguos')
   useEffect(() => {
-    try { setPendNuevosArriba(localStorage.getItem('ind_pend_nuevos_arriba') === '1') } catch { /* modo privado */ }
+    try {
+      const v = localStorage.getItem('ind_pend_orden')
+      if (v === 'antiguos' || v === 'nuevos' || v === 'puntaje') setOrdenPend(v)
+      else if (localStorage.getItem('ind_pend_nuevos_arriba') === '1') setOrdenPend('nuevos')
+    } catch { /* modo privado */ }
   }, [])
-  const alternarOrdenPend = () => setPendNuevosArriba(v => {
-    try { localStorage.setItem('ind_pend_nuevos_arriba', v ? '0' : '1') } catch { /* modo privado */ }
-    return !v
+  const alternarOrdenPend = () => setOrdenPend(v => {
+    const sig = v === 'antiguos' ? 'nuevos' : v === 'nuevos' ? 'puntaje' : 'antiguos'
+    try { localStorage.setItem('ind_pend_orden', sig) } catch { /* modo privado */ }
+    return sig
   })
+  const pendNuevosArriba = ordenPend === 'nuevos'
   const [showBtnPanel, setShowBtnPanel] = useState(false)
   const [btnTexts,     setBtnTexts]     = useState(['', '', ''])
   const [sendingBtns,  setSendingBtns]  = useState(false)
@@ -1422,6 +1436,9 @@ export default function App() {
       etiquetas: etiquetasChat[tel] || [],
     }
   }
+  // 🎯 Probabilidad de compra del chat (lib/puntaje.js). El ⭐ sale del pedido que
+  // ya está en `pedidosChat`, así que un pedido recién creado se ve al instante.
+  const puntajeDeTel = (tel) => puntajeChat(contacts[tel], pedidosChat[tail9(tel)] || null, ahora)
 
   // Búsqueda tolerante de teléfono (Ecuador): 0987… == 593987… (últimos 9 díg).
   const soloDig  = (s) => String(s || '').replace(/\D/g, '')
@@ -1437,6 +1454,24 @@ export default function App() {
   const q = search.trim().toLowerCase()
   const isSearching = q.length > 0
   const searchingMsgs = isSearching && searchMode === 'mensaje'
+  const searchingPedido = isSearching && searchMode === 'pedido'
+
+  // Búsqueda por ID de pedido: el pedido vive en el CRM, así que se pregunta al
+  // servidor (lib/buscar-pedido.js) y se cruza con los chats por los últimos 9
+  // dígitos. Mismo debounce que la de mensajes.
+  useEffect(() => {
+    const term = search.trim()
+    if (searchMode !== 'pedido' || !queBuscarPedido(term)) { setPedidoHits(null); return }
+    let vivo = true
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/buscar-pedido?q=${encodeURIComponent(term)}`, { cache: 'no-store' })
+        const d = await r.json().catch(() => ({}))
+        if (vivo) setPedidoHits(r.ok ? (d.pedidos || {}) : {})
+      } catch { if (vivo) setPedidoHits({}) }
+    }, 350)
+    return () => { vivo = false; clearTimeout(t) }
+  }, [search, searchMode])
 
   // Buscador por MENSAJE: va al servidor (/api/buscar) y mira TODO el historial.
   // Antes filtraba solo lo que estaba cargado en el navegador, así que no
@@ -1495,7 +1530,25 @@ export default function App() {
     return CANALES.find(x => x.id === idCanal)?.etiqueta || null
   }
 
+  // Lo que se muestra bajo el chat en modo Pedido: "IND-XXX-6558 · EN_FABRICA".
+  const snippetPedido = (c) => {
+    const h = pedidoHits?.[t9de(c.telefono)]
+    return h ? `Pedido ${h.pedido_id}${h.estado_pedido ? ` · ${h.estado_pedido}` : ''}` : ''
+  }
+
   const searched = !isSearching ? convs
+    : searchingPedido
+      ? (() => {
+          // Pedido del CRM → chat por los últimos 9 dígitos. Igual que en Mensajes,
+          // el chat puede estar en el OTRO número: se arma con una fila mínima, pero
+          // solo si ese cliente tiene conversación (si no, no hay chat que abrir).
+          const propios = convs.filter(c => pedidoHits?.[t9de(c.telefono)])
+          const vistos  = new Set(propios.map(c => t9de(c.telefono)))
+          const deOtros = Object.keys(pedidoHits || {})
+            .filter(t9 => !vistos.has(t9) && contactoPorTel(t9))
+            .map(t9 => filaMinima(contactoPorTel(t9).telefono))
+          return [...propios, ...deOtros]
+        })()
     : searchingMsgs
       ? (() => {
           // Teléfonos únicos que trajo /api/buscar (ya busca en TODO el historial,
@@ -1544,7 +1597,10 @@ export default function App() {
       lista = searched.filter(c => pasaFiltro(vistaPorTel[c.telefono], filtro))
       // En 🔴 el que más espera va arriba (dentro de las 24 h); ver lib/filtro-chats.js.
       if (filtro.bandeja === 'pendiente') {
-        const cmp = pendNuevosArriba ? compararEsperaNuevos : compararEspera   // botón ⇅
+        const base = pendNuevosArriba ? compararEsperaNuevos : compararEspera   // botón ⇅
+        const cmp = ordenPend === 'puntaje'
+          ? compararConPuntaje(v => valorOrden(puntajeDeTel(v?.telefono)), compararEspera)
+          : base
         lista = [...lista].sort((a, b) => cmp(vistaPorTel[a.telefono], vistaPorTel[b.telefono]))
       }
     }
@@ -1553,7 +1609,7 @@ export default function App() {
       counts: conteos(vistas, filtro),
       totalPendientes: vistas.filter(v => v.estado === 'pendiente').length,
     }
-  }, [searched, isSearching, contacts, estadoDeBandeja, pedidosChat, ahora, filtro, pendNuevosArriba, etiquetasChat])
+  }, [searched, isSearching, contacts, estadoDeBandeja, pedidosChat, ahora, filtro, ordenPend, etiquetasChat])
   /* eslint-enable react-hooks/exhaustive-deps */
 
   // ⌨️ J / K: siguiente / anterior chat de la lista, sin el mouse (paso 7 de la
@@ -2730,12 +2786,12 @@ export default function App() {
               <div style={{ position:'relative', marginBottom:6 }}>
                 <span style={{ position:'absolute', left:9, top:'50%', transform:'translateY(-50%)', color:C.creamMuted, fontSize:12, pointerEvents:'none' }}>🔍</span>
                 <input value={search} onChange={e => setSearch(e.target.value)}
-                  placeholder={searchMode === 'mensaje' ? 'Buscar en mensajes (ej: Hoodie)…' : 'Buscar nombre o número…'}
-                  style={{ width:'100%', padding:'7px 28px 7px 28px', background:C.surface2, border:`1px solid ${searchMode==='mensaje'?'rgba(96,165,250,.4)':C.border}`, borderRadius:8, color:C.cream, fontSize:12, outline:'none' }} />
+                  placeholder={searchMode === 'mensaje' ? 'Buscar en mensajes (ej: Hoodie)…' : searchMode === 'pedido' ? 'ID de pedido (ej: 6558)…' : 'Buscar nombre o número…'}
+                  style={{ width:'100%', padding:'7px 28px 7px 28px', background:C.surface2, border:`1px solid ${searchMode!=='contacto'?'rgba(96,165,250,.4)':C.border}`, borderRadius:8, color:C.cream, fontSize:12, outline:'none' }} />
                 {search && <button onClick={() => setSearch('')} style={{ position:'absolute', right:8, top:'50%', transform:'translateY(-50%)', background:'transparent', border:'none', color:C.creamMuted, cursor:'pointer', fontSize:13, padding:0, lineHeight:1 }}>✕</button>}
               </div>
               <div style={{ display:'flex', gap:4, marginBottom:10 }}>
-                {[{ key:'contacto', label:'👤 Contactos' }, { key:'mensaje', label:'💬 Mensajes' }].map(({ key, label }) => (
+                {[{ key:'contacto', label:'👤 Contactos' }, { key:'mensaje', label:'💬 Mensajes' }, { key:'pedido', label:'📦 Pedido' }].map(({ key, label }) => (
                   <button key={key} onClick={() => setSearchMode(key)} style={{
                     flex:1, padding:'5px 2px', fontSize:11, fontWeight:700, borderRadius:7, cursor:'pointer', fontFamily:'inherit', transition:'all .15s',
                     background: searchMode===key ? 'rgba(96,165,250,.15)' : 'transparent',
@@ -2751,7 +2807,7 @@ export default function App() {
               {filtro.bandeja === 'pendiente' && !isSearching && (
                 <button onClick={alternarOrdenPend} title="Cambiar el orden de Pendientes"
                   style={{ width:'100%', marginTop:8, padding:'5px 8px', fontSize:11, fontWeight:700, background:'transparent', border:`1px solid ${C.border}`, color:C.creamMuted, borderRadius:7, cursor:'pointer', fontFamily:'inherit' }}>
-                  ⇅ {pendNuevosArriba ? 'Más nuevos arriba' : 'Más antiguos arriba'}
+                  ⇅ {ordenPend === 'puntaje' ? '🎯 Más probables de comprar arriba' : pendNuevosArriba ? 'Más nuevos arriba' : 'Más antiguos arriba'}
                 </button>
               )}
             </div>
@@ -2776,7 +2832,9 @@ export default function App() {
                 </div>
               ) : filtered.length === 0 ? (
                 <div style={{ padding:28, textAlign:'center', color:C.creamMuted, fontSize:12 }}>
-                  {isSearching ? (searchingMsgs ? `Ningún mensaje dice "${search.trim()}"` : `Sin resultados para "${search.trim()}"`) : 'Sin conversaciones'}
+                  {isSearching ? (searchingMsgs ? `Ningún mensaje dice "${search.trim()}"`
+                    : searchingPedido ? (pedidoHits === null && queBuscarPedido(search) ? 'Buscando el pedido…' : `Ningún chat con el pedido "${search.trim()}"`)
+                    : `Sin resultados para "${search.trim()}"`) : 'Sin conversaciones'}
                 </div>
               ) : (<>
                 {isSearching && (
@@ -2791,8 +2849,8 @@ export default function App() {
                   const canalDistinto = isSearching && canalLabel !== null && canalDePhoneId(contacts[conv.telefono]?.phoneId) !== canal
                   return (
                     <ContactRow key={conv.telefono} conv={{ ...conv, nombre: displayName(conv.telefono), username: contacts[conv.telefono]?.username || '' }} isActive={active===conv.telefono} onClick={() => ultimasRef.current.irAResultadoBusqueda(conv.telefono)}
-                      search={search} estado={getStatus(conv.telefono)} modoIA={getModoIA(conv.telefono)} chips={[...chipsDeChat(datosGestion(conv.telefono), ahora), ...chipsEtiquetas(conv.telefono)]} msgSnippet={searchingMsgs ? matchSnippet(conv) : null}
-                      canalLabel={canalLabel} canalDistinto={canalDistinto} />
+                      search={search} estado={getStatus(conv.telefono)} modoIA={getModoIA(conv.telefono)} chips={[...chipsDeChat(datosGestion(conv.telefono), ahora), ...chipsEtiquetas(conv.telefono)]} msgSnippet={searchingMsgs ? matchSnippet(conv) : searchingPedido ? snippetPedido(conv) : null}
+                      canalLabel={canalLabel} canalDistinto={canalDistinto} puntaje={puntajeDeTel(conv.telefono)} />
                   )
                 })}
                 {filtered.length > tope && (
