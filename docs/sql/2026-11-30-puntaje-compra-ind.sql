@@ -204,5 +204,10 @@ select cron.unschedule(jobid) from cron.job where jobname = 'score-tabla-ind';
 select cron.schedule('score-tabla-ind', '15 8 * * 1',
   $$select inbox.recalcular_score_tabla('IND', 'INDSTORE')$$);
 
+-- create or replace conserva los permisos de antes, pero se repite el candado por si
+-- esto se aplica en una base limpia (verificado 30-nov: anon/authenticated = false).
+revoke all on function inbox.recalcular_score_tabla(text, text) from public, anon, authenticated;
+revoke all on function inbox.actualizar_score(uuid) from public, anon, authenticated;
+
 -- Reversión: volver a aplicar las secciones 4 y 5 del SQL de MANDI y
 -- select cron.unschedule('score-tabla-ind');
