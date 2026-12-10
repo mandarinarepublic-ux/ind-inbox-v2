@@ -64,3 +64,23 @@ test('autenticación: 10 minutos por defecto y solo entre 1 y 90', () => {
   assert.equal(armarPlantilla({ nombre: 'a', categoria: 'AUTHENTICATION', minutos: 0 }).ok, false)
   assert.equal(armarPlantilla({ nombre: 'a', categoria: 'AUTHENTICATION', minutos: 91 }).ok, false)
 })
+
+// 🛒 Carrito abandonado (10-dic-2026): botones de respuesta rápida. Un toque del
+// cliente es un ENTRANTE: abre la ventana de 24 h para seguir con texto libre.
+test('botones de respuesta rápida van al final', () => {
+  const r = armarPlantilla({ nombre: 'carrito', categoria: 'MARKETING', cuerpo: 'Hola {{1}}, ¿te ayudamos?', ejemplos: ['Ana'], pie: 'IND', botones: ['Ayúdame a pagar', ' ', 'Tengo una duda'] })
+  assert.equal(r.ok, true)
+  assert.deepEqual(r.payload.components.at(-1), {
+    type: 'BUTTONS',
+    buttons: [{ type: 'QUICK_REPLY', text: 'Ayúdame a pagar' }, { type: 'QUICK_REPLY', text: 'Tengo una duda' }],
+  })
+})
+
+test('botones: máximo 3 y de 25 letras', () => {
+  const mucho = armarPlantilla({ nombre: 'n', categoria: 'MARKETING', cuerpo: 'Hola ok', botones: ['a', 'b', 'c', 'd'] })
+  assert.equal(mucho.ok, false)
+  const largo = armarPlantilla({ nombre: 'n', categoria: 'MARKETING', cuerpo: 'Hola ok', botones: ['x'.repeat(26)] })
+  assert.equal(largo.ok, false)
+  const sin = armarPlantilla({ nombre: 'n', categoria: 'MARKETING', cuerpo: 'Hola ok' })
+  assert.equal(sin.payload.components.some((c) => c.type === 'BUTTONS'), false)
+})
