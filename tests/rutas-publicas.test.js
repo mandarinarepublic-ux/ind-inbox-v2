@@ -111,7 +111,7 @@ test('las públicas son EXACTAMENTE once', () => {
   assert.deepStrictEqual(RUTAS_PUBLICAS, [
     '/api/webhook', '/api/cron/seguimientos', '/api/cron/pendientes',
     '/api/cron/entregas', '/api/cron/pagos', '/api/cron/flujos',
-    '/api/cron/catalogo', '/api/cron/media', '/api/feed-catalogo', '/api/pago-dlocal',
+    '/api/cron/catalogo', '/api/feed-catalogo', '/api/pago-dlocal',
     '/api/pago-payphone', '/api/codigo-acceso',
   ])
 })

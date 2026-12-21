@@ -8,7 +8,7 @@ import { archivoRechazadoDeEstado } from '@/lib/archivo-rechazado'
 import { enviarConMaquina } from '@/lib/auth-maquina'
 import { usaSupabaseLectura, CUENTA } from '@/lib/supabase'
 import { existeWamidSupabase, guardarMensajeSupabase, guardarEventoCrudoSupabase, actualizarEstadoEntregaSupabase, asegurarConversacionSalienteSupabase, getFlujosPublicadosSupabase } from '@/lib/inbox-supabase'
-import { archivarMedia } from '@/lib/media-archive'
+import { archivarMedia, guardarMediaAlLlegar } from '@/lib/media-archive'
 import { getAutomatizaciones } from '@/lib/automatizaciones'
 import { decidirIA, contactoCallado } from '@/lib/ia-canal'
 import { extraer } from '@/lib/wa-mensaje'
@@ -50,7 +50,9 @@ export const dynamic = 'force-dynamic'
 export const revalidate = 0
 // FLUJOS: una tanda con fotos puede tardar (una llamada a /api/saliente por pieza,
 // dentro de waitUntil). Mismo margen que MANDI. Solo se cobra lo que de verdad dura.
-export const maxDuration = 60
+// 300 (21-dic-2026): el archivo de un cliente se guarda AL LLEGAR con reintentos de hasta
+// ~1:45 min más la descarga de un .ai/.psd pesado (lib/asegurar-media.js).
+export const maxDuration = 300
 
 // ── Webhook de Meta/WhatsApp — RECEPCIÓN directa (reemplaza a Make) ────────────
 // Meta llama aquí con cada mensaje entrante. Escribimos la fila en MENSAJES y
@@ -618,7 +620,7 @@ export async function POST(req) {
         // archivos se perdieron para siempre. Lo que no está en nuestro Storage no
         // es nuestro.
         if (usaSupabaseLectura() && m.mediaId) {
-          waitUntil(archivarMedia({ mediaId: m.mediaId, wamid: m.wamid }))
+          waitUntil(guardarMediaAlLlegar({ mediaId: m.mediaId, wamid: m.wamid }))
         }
 
         // Aviso de CAMBIO DE NÚMERO: lo manda Meta, no el cliente. Ya quedó guardado

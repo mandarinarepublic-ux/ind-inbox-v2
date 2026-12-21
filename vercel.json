@@ -24,10 +24,6 @@
     {
       "path": "/api/cron/catalogo",
       "schedule": "5 12 * * *"
-    },
-    {
-      "path": "/api/cron/media",
-      "schedule": "*/15 * * * *"
     }
   ]
 }
