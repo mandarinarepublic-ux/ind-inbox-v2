@@ -38,7 +38,7 @@ const mandar = async (codigo, texto, foto) => {
 }
 
 export async function lista() {
-  const { consultas, whatsappAbierto } = await api()
+  const { consultas, descartadas = [], whatsappAbierto } = await api()
   const s = [`${consultas.length} abiertas · WhatsApp con Xavier ${whatsappAbierto ? 'abierto' : '📵 CERRADO (24 h): no sale texto libre'}`]
   for (const c of consultas) {
     s.push(`\n${c.codigo} · ${plano(c.cliente) || '?'} · ${plano(c.celular)} · ${plano(c.pedido_id) || 'sin pedido'} · desde ${hora(c.creada_en)}`, `  ❓ ${plano(c.pregunta)}`)
@@ -47,6 +47,7 @@ export async function lista() {
     if (c.motivo) s.push(`  ⚠️ ${hora(c.motivo_en)} trabada: ${plano(c.motivo)}`)
     for (const r of c.respuestas) s.push(`  👉 ${hora(r.fecha)} XAVIER RESPONDIÓ: ${plano(r.texto)}${r.media_url ? ` [${r.media_url}]` : ''}`)
   }
+  for (const d of descartadas) s.push(`\n🗑️ ${d.codigo} · ${plano(d.cliente) || '?'} · ${plano(d.celular)} · ${hora(d.cerrada_en)} Xavier la descartó (ya no la necesita: NO es un sí ni una confirmación, no volver a preguntarla): ${plano(d.pregunta)}`)
   return s.join('\n')
 }
 
