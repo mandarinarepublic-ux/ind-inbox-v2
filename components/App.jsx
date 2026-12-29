@@ -36,6 +36,7 @@ import RightPanel from '@/components/RightPanel'
 import Contactos, { PlantillaModal } from '@/components/Contactos'
 import Automatizaciones from '@/components/Automatizaciones'
 import Indi from '@/components/Indi'
+import PendientesMandi from '@/components/PendientesMandi'
 import PushToggle from '@/components/PushToggle'
 import AvisoSesion from '@/components/AvisoSesion'
 import AvisoBloqueoCuenta from '@/components/AvisoBloqueoCuenta'
@@ -61,6 +62,7 @@ const ContactosMemo = React.memo(Contactos)
 const AutomatizacionesMemo = React.memo(Automatizaciones)
 const IndiMemo = React.memo(Indi)
 const FlujosMemo = React.memo(Flujos)
+const PendientesMandiMemo = React.memo(PendientesMandi)
 
 // ── Ancho del panel derecho: UNA sola fuente ──────────────────────
 // Lo usan el asa de arrastre, la restauración de localStorage y el ensanchado
@@ -252,7 +254,8 @@ const loadSeen  = () => { try { return JSON.parse(localStorage.getItem(SEEN_KEY)
 const saveSeen  = (m) => { try { localStorage.setItem(SEEN_KEY, JSON.stringify(m)) } catch {} }
 
 export default function App() {
-  const [vista,        setVista]        = useState('CHAT') // 'CHAT' | 'CONTACTOS' | 'AUTO' | 'FLUJOS' | 'INDI'
+  const [vista,        setVista]        = useState('CHAT') // 'CHAT' | 'CONTACTOS' | 'AUTO' | 'FLUJOS' | 'INDI' | 'CONSULTAS'
+  const [consultas,    setConsultas]    = useState(0) // contador de la pestaña 🙋
   // ☠️ FLUJOS NO SE MONTA HASTA QUE ALGUIEN ENTRA, y una vez montado queda vivo
   // (oculto) al cambiar de pestaña: desmontarlo tiraría un flujo a medio dibujar.
   const [flujosVisitado, setFlujosVisitado] = useState(false)
@@ -2760,14 +2763,21 @@ export default function App() {
             { id:'AUTO',      icon:'⚙️', label:'AUTOS' },
             { id:'FLUJOS',    icon:'🧭', label:'FLUJOS' },
             { id:'INDI',      icon:'🧠', label:'INDI' },
-          ].map(({ id, icon, label }) => (
-            <button key={id} onClick={() => setVista(id)} style={{
+            { id:'CONSULTAS', icon:'🙋', label:'CONSULTAS', badge: consultas, title:'Consultas para Xavier: lo que espera que decidas' },
+          ].map(({ id, icon, label, badge = 0, title }) => (
+            <button key={id} onClick={() => setVista(id)} title={title || label} style={{
               padding:'4px 14px', border:'none', cursor:'pointer', whiteSpace:'nowrap', flexShrink:0, height:'100%',
               background: vista===id ? 'rgba(244,241,236,.1)' : 'transparent',
               borderTop:'2px solid transparent',
               borderBottom: vista===id ? `2px solid ${C.cream}` : '2px solid transparent',
               color: vista===id ? C.cream : C.creamMuted, fontWeight:800, fontSize:12, letterSpacing:'1px', fontFamily:'inherit', transition:'all .2s',
-            }}><span className="tab-par"><span className="tab-ico">{icon}</span> <span className="tab-lbl">{label}</span></span></button>
+            }}><span className="tab-par"><span className="tab-ico">{icon}</span> <span className="tab-lbl">{label}</span></span>{badge > 0 && (
+              <span className="tab-badge" style={{
+                background:'#f87171', color:'#fff', borderRadius:9, minWidth:17, height:17, marginLeft:6,
+                display:'inline-flex', alignItems:'center', justifyContent:'center',
+                fontSize:11, fontWeight:900, padding:'0 5px', letterSpacing:0,
+              }}>{badge}</span>
+            )}</button>
           ))}
         </div>
 
@@ -3376,6 +3386,10 @@ export default function App() {
             <IndiMemo active={vista==='INDI'} />
           </div>
         )}
+        {/* ══════ CONSULTAS ══════ — montada siempre: cuenta para la pestaña */}
+        <div style={{ flex:1, minHeight:0, display: vista === 'CONSULTAS' ? 'flex' : 'none', overflow:'hidden' }}>
+          <PendientesMandiMemo active={vista === 'CONSULTAS'} onCuantas={setConsultas} />
+        </div>
         {/* ══════ FLUJOS ══════ — el lienzo de nodos (ver flujosVisitado) */}
         <div style={{ flex:1, minHeight:0, display: vista === 'FLUJOS' ? 'flex' : 'none', overflow:'hidden' }}>
           {flujosVisitado && <FlujosMemo active={vista === 'FLUJOS'} />}
